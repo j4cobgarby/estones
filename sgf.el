@@ -118,4 +118,5 @@
                 :white-name (sgf--node-prop1 root-node "PW")
                 :title (sgf--node-prop1 root-node "GN")
                 :black-is-local t :white-is-local t)))
-    (sgf--play-from sgf (estones-game-root game))))
+    (sgf--play-from sgf (estones-game-root game))
+    game))

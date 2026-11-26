@@ -31,27 +31,47 @@ PRISONERS is a tuple (black's prisoners . white's prisoners)."
                    :prisoners (let ((prisoners (estones-board-prisoners board)))
                                 (cons (car prisoners) (cdr prisoners)))))
 
+(cl-defmethod cl-print-object ((b estones-board) stream)
+  (princ (format "#<estones-board %d>" (estones-board-size b))
+         stream))
+
 (cl-defstruct (estones-node (:constructor estones-node--make))
   "Builds up a tree representing a whole go game.
 Each node in the tree stores a copy of the board BOARD-SNAPSHOT after that move,
 as well as the MOVE that led to it."
-  move                                  ; an estones-move
-  board-snapshot                        ; a copy of an estones-board
-  parent                                ; a reference to the previous estones-node in the tree
-  children                              ; all continuations
+  move                    ; an estones-move
+  board-snapshot          ; a copy of an estones-board
+  parent                  ; a reference to the previous estones-node in the tree
+  children                ; all continuations
   main-move
   move-number)
+
+(cl-defmethod cl-print-object ((n estones-node) stream)
+  (princ (format "#<estones-node move=%S (%d children)>"
+                 (let ((mv (estones-node-move n))
+                       (board (estones-node-board-snapshot n)))
+                   (when mv (format "[%S %s]"
+                            (estones-move-colour mv)
+                            (estones-coords board (estones-move-idx mv)))))
+                 (length (estones-node-children n)))
+         stream))
 
 (cl-defstruct (estones-game (:constructor estones-game--make))
   "A container for a whole game (an `estones-node') + metadata."
   root                                  ; Root `estones-node'
-  main-leaf                             ; Current frontier of mainline game
   black-name                            ; Black player's name
   white-name                            ; White player's name
   black-is-local                        ; t if I can make moves for black
   white-is-local                        ; t if I can make moves for white
   (has-ended nil)                       ; t if game has ended
   title)                                ; Name of the game
+
+(defun estones-game-main-leaf (game)
+  "Find the leaf of the main line in GAME."
+  (let ((node (estones-game-root game)))
+    (while (estones-node-main-move node)
+      (setq node (estones-node-main-move node)))
+    node))
 
 (defun estones-local-to-playp (game)
   "Is it currently a local player's turn in GAME, following the mainline leaf node?"

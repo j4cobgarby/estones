@@ -233,11 +233,11 @@ It should then do something which amounts to playing that move after `estones--a
        estones--active-node)))
 
 (defun estones--siblings (node)
-  "Return all of NODE's siblings, including itself"
+  "Return all of NODE's siblings, excluding itself"
   (let ((parent (estones-node-parent node)))
     (if parent
         (estones-node-children parent)
-      (list node))))
+      (remove node (list node)))))
 
 (defun estones--sibling (node offset)
   "Return a sibling of NODE that is the OFFSET'th next in the list."
