@@ -80,7 +80,7 @@ Once connected, we receive game updates."
   (princ (format "Websocket error from cbk %s: %s\n" which err)))
 
 (defun ogs-connect (jwt)
-  (interactive "sJWT string: ")
+  (interactive "JWT string: ")
   (when (websocket-openp ogs-ws) (user-error "Already connected to OGS."))
   (setq ogs-ws (websocket-open ogs-ws-url
                                :on-open 'ogs-on-open

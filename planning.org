@@ -29,7 +29,13 @@ To play in an already active game, we have to send a "game/connect" (see ogs-gam
 So, we need to keep a list of all active games that the user is interested in, and then forward that message to the correct one to update our view of it. We only have one global connection to OGS. One active game is represented in lisp as an `estones-game`.
 
 Every estones buffer (a buffer in estones-mode) has an active game, which is the one it displays. Any game that is an OGS game has an entry in ~ogs-games~.
-  
+**** Local branches in server games
+If playing in an OGS (for example) game, we need a distinction between considering moves locally, and moves which are desired to be sent to the server.
+Until the user specifically wants it, no move should be sent to the server. An =estones-game= already has a concept of a "main line", the purpose of which is to represent the main continuations; when stepping through the game, it's the main line that is followed by default.
+I see two options:
+- A: Within an OGS game buffer, it truly only shows moves that the OGS server agrees exist in that game, with no branches. Then, to explore and analyse different continuations, we provide a command to make a "duplicate" (or even a "follower" of a game.).
+- B: Add an additional flag to each move for =server-agreed=, which describes whether that move is agreed upon by the server. Those that are not agreed upon can be rendered in a different way. Then we need a distinct way to make a "server move", to distinguish from just considering moves after server-agreed moves. The only case in which we need to make a decision is when playing a move directly following a server-agreed move which has no server-agreed children (otherwise we always make a local branch).
+
 * Mockups for how OGS interface can look
 
 ** When not logged in:

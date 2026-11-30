@@ -89,6 +89,84 @@
               (propertize (if right " " "─")
                           'face 'estones-board-face))))
 
+(defun estones-node-link (node)
+  (insert-text-button (estones-coords (estones-node-board-snapshot node)
+                                      (estones-move-idx (estones-node-move node)))
+                      'action (lambda (_btn) (estones-seek-to node))
+                      'follow-link t))
+
+;; (defun estones-node-to-svg-image (node)
+;;   "Make an SVG image from an `estones-node', NODE."
+;;   (let* ((board (estones-node-board-snapshot node))
+;;          (size (estones-board-size board))
+;;          (pad 10.0)
+;;          (tile-size 25.0)
+;;          (svg-size (+ (* 2 pad)
+;;                       (* tile-size (1- size))))
+;;          (end-pad (- svg-size pad))
+;;          (svg (svg-create svg-size svg-size))
+;;          (last-move (estones-node-move node))
+;;          )
+;;     (svg-rectangle svg 0 0 svg-size svg-size :fill "#e2b451")
+;;     (dotimes (row size)
+;;       (let ((y (+ pad (* row tile-size))))
+;;         (svg-line svg pad y end-pad y :stroke "#b78e37"
+;;                   :stroke-width 2)
+;;         (dotimes (col size)
+;;           (let ((x (+ pad (* col tile-size))))
+;;             (svg-line svg x pad x end-pad :stroke "#b78e37"
+;;                       :stroke-width 2)
+;;             (when (is-star-point board col row)
+;;               (svg-circle svg x y 3 :fill "#b78e37"))))))
+;;     (svg-image svg)))
+
+(defun estones-svg-tile (x y node)
+  "Returns an svg image representing a tile at stone position X, Y in NODE."
+  (let* ((board (estones-node-board-snapshot node))
+         (size (estones-board-size board))
+         (left-edge (= x 0)) (right-edge (= x (1- size)))
+         (top-edge (= y 0)) (bottom-edge (= y (1- size)))
+         (tile-size 20.0)
+         (tile-mid (/ tile-size 2.0))
+         (last-move (estones-node-move node))
+         (stone (estones-stone-at board x y))
+         (bg "#e2b451")
+         (line "#493b05")
+         (svg (svg-create tile-size tile-size :stroke line :stroke-width 1)))
+    (svg-rectangle svg 0 0 tile-size tile-size :fill bg :stroke-width 0)
+    (unless left-edge
+      (svg-line svg 0 tile-mid tile-mid tile-mid))
+    (unless right-edge
+      (svg-line svg tile-mid tile-mid tile-size tile-mid))
+    (unless top-edge
+      (svg-line svg tile-mid 0 tile-mid tile-mid))
+    (unless bottom-edge
+      (svg-line svg tile-mid tile-mid tile-mid tile-size))
+    (when (is-star-point board x y)
+      (svg-circle svg tile-mid tile-mid 3 :fill line :stroke-width 0))
+    (when stone
+      (svg-circle svg tile-mid tile-mid (* tile-mid 0.9)
+                  :fill (if (eql stone 'black)
+                            "black"
+                          "white")))
+    (when (and last-move (= (estones-move-idx last-move)
+              (estones-idx board x y)))
+      (svg-circle svg tile-mid tile-mid (* tile-mid 0.6)
+                  :stroke (if (eql stone 'black)
+                              "white"
+                            "black")
+                  :stroke-width 2 :fill "#00000000"))
+    (propertize " " 'display (svg-image svg :ascent 'center)
+                'grid-idx (estones-idx board x y))))
+
+(defun estones-display-svg (node)
+  (let* ((board (estones-node-board-snapshot node))
+         (size (estones-board-size board)))
+    (dotimes (y size)
+      (dotimes (x size)
+        (insert (estones-svg-tile x y node)))
+      (newline))))
+
 (defun estones-render (game active-node)
   "Mainly called by `estones-render-current' to draw a Go board state."
   (let* ((board (estones-node-board-snapshot active-node))
@@ -102,31 +180,32 @@
     (insert (format "%s (black) VS %s (white)\n"
                     (estones-game-black-name game)
                     (estones-game-white-name game)))
-    (dotimes (y size)
-      ;; Row labels
-      (insert (propertize
-               (format "%2d " (- (estones-board-size board) y))
-               'face 'estones-board-face))
-      ;; Board
-      (dotimes (x size)
-        (insert (if (estones-stone-at board x y)
-                    (estones-stone-char board x y)
-                  (estones-board-char board x y))))
-      (insert "\n"))
+    (estones-display-svg active-node)
+    ;; (dotimes (y size)
+    ;;   ;; Row labels
+    ;;   (insert (propertize
+    ;;            (format "%2d " (- (estones-board-size board) y))
+    ;;            'face 'estones-board-face))
+    ;;   ;; Board
+    ;;   (dotimes (x size)
+    ;;     (insert (if (estones-stone-at board x y)
+    ;;                 (estones-stone-char board x y)
+    ;;               (estones-board-char board x y))))
+    ;;   (insert "\n"))
     ;; Column labels
-    (insert (propertize "   " 'face 'estones-board-face))
-    (dotimes (x size)
-      (insert (propertize
-               (format "%c " (aref estones-columns x))
-               'face 'estones-board-face)))
-    (insert "\n")
+    ;; (insert (propertize "   " 'face 'estones-board-face))
+    ;; (dotimes (x size)
+    ;;   (insert (propertize
+    ;;            (format "%c " (aref estones-columns x))
+    ;;            'face 'estones-board-face)))
+    ;; (insert "\n")
     ;; Game status
     (let ((siblings (estones--siblings active-node)))
       (insert "Siblings: ")
       (dolist (sib siblings)
-        (if (eq sib active-node) (insert "->"))
-        (insert (estones-coords board
-                                (estones-move-idx (estones-node-move sib))))
+        (if (eq sib active-node) (insert "<"))
+        (estones-node-link sib)
+        (if (eq sib active-node) (insert ">"))
         (insert "  "))
       (insert "\n"))
     (insert (format "Move %d -- "
@@ -141,9 +220,10 @@
                 (mainline (estones-node-main-move active-node)))
       (insert "\nContinuations: ")
       (dolist (child children)
-        (if (eq child mainline) (insert "->"))
-        (insert (estones-coords board
-                                (estones-move-idx (estones-node-move child))))
+        (if (eq child mainline) (insert "*"))
+        (estones-node-link child)
+        ;; (insert (estones-coords board
+        ;;                         (estones-move-idx (estones-node-move child))))
         (insert "  ")))
     (goto-char save-point)))
 
@@ -295,10 +375,7 @@ It should then do something which amounts to playing that move after `estones--a
       (estones-lobby-mode)
       (let ((inhibit-read-only t))
         (erase-buffer)
-        (insert "╔═╗┌─┐┌┬┐┌─┐┌┐┌┌─┐┌─┐
-║╣ └─┐ │ │ ││││├┤ └─┐
-╚═╝└─┘ ┴ └─┘┘└┘└─┘└─┘
-Stones for Emacs!\n")
+        (insert "Stones for Emacs!\n")
         (dolist (section estones-lobby-functions)
           (let ((lbl (car section))
                 (func (cdr section)))
