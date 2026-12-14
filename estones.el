@@ -43,8 +43,9 @@ as well as the MOVE that led to it."
   board-snapshot          ; a copy of an estones-board
   parent                  ; a reference to the previous estones-node in the tree
   children                ; all continuations
-  main-move
-  move-number)
+  main-move               ; a NODE, not a move
+  move-number
+  )
 
 (cl-defmethod cl-print-object ((n estones-node) stream)
   (princ (format "#<estones-node move=%S (%d children)>"
@@ -56,15 +57,31 @@ as well as the MOVE that led to it."
                  (length (estones-node-children n)))
          stream))
 
+(defun estones-node-deep-copy (node &optional parent)
+  "Return a deep copy of NODE, including recursive copies of its children. PARENT is used as the copy's parent."
+  (let ((new-node (estones-node--make :move (estones-node-move node)
+                                      :board-snapshot (estones-board-deep-copy (estones-node-board-snapshot node))
+                                      :parent parent
+                                      :move-number (estones-node-move-number node))))
+    (dolist (child (estones-node-children node) new-node)
+      (let ((new-child (estones-node-deep-copy child new-node)))
+        (when (eq child (estones-node-main-move node))
+          (setf (estones-node-main-move new-node) new-child))
+        (push new-child (estones-node-children new-node))))))
+
 (cl-defstruct (estones-game (:constructor estones-game--make))
   "A container for a whole game (an `estones-node') + metadata."
-  root                                  ; Root `estones-node'
-  black-name                            ; Black player's name
-  white-name                            ; White player's name
-  black-is-local                        ; t if I can make moves for black
-  white-is-local                        ; t if I can make moves for white
-  (has-ended nil)                       ; t if game has ended
+  root                    ; Root `estones-node'
+  black-name              ; Black player's name
+  white-name              ; White player's name
+  black-is-local          ; t if I can make moves for black
+  white-is-local          ; t if I can make moves for white
+  (has-ended nil)         ; t if game has ended
   title)                                ; Name of the game
+
+(cl-defmethod cl-print-object ((g estones-game) stream)
+  (princ (format "#<estones-game '%s'>" title)
+         stream))
 
 (defun estones-game-main-leaf (game)
   "Find the leaf of the main line in GAME."
@@ -72,6 +89,16 @@ as well as the MOVE that led to it."
     (while (estones-node-main-move node)
       (setq node (estones-node-main-move node)))
     node))
+
+(defun estones-game-copy (game &optional local)
+  "Make a deep copy of GAME."
+  (estones-game--make :root (estones-node-deep-copy (estones-game-root game))
+                      :black-name (estones-game-black-name game)
+                      :white-name (estones-game-white-name game)
+                      :black-is-local (or local (estones-game-black-is-local game))
+                      :white-is-local (or local (estones-game-white-is-local game))
+                      :has-ended (estones-game-has-ended game)
+                      :title (concat "Copy of "(estones-game-title game))))
 
 (defun estones-local-to-playp (game)
   "Is it currently a local player's turn in GAME, following the mainline leaf node?"
@@ -103,6 +130,7 @@ as well as the MOVE that led to it."
     (cons (% idx size) (/ idx size))))
 
 (defun estones-coords (board idx)
+  "Convert an index IDX into textual human-readable coordinates"
   (if idx
       (pcase-let* ((`(,x . ,y) (estones-xy board idx))
                    (column (aref estones-columns x))

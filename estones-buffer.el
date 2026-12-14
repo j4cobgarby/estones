@@ -384,3 +384,27 @@ It should then do something which amounts to playing that move after `estones--a
       (goto-char (point-min))
       (forward-button 1))
     (pop-to-buffer buf '(display-buffer-same-window . ()))))
+
+;;; Duplicate/Mirror Buffers
+
+(defun estones-all-buffer-games ()
+  "Find all games that are open in estones buffers"
+  (let ((games))
+    (estones-for-each-buffer (push (estones--require-game) games))
+    games))
+
+(defun estones-select-game (&optional prompt)
+  (interactive)
+  (let* ((alist (mapcar (lambda (g) (cons (estones-game-title g) g)) (estones-all-buffer-games)))
+         (choice (completing-read (or prompt "Game: ") alist nil t)))
+    (cdr (assoc choice alist))))
+
+(defun estones-make-copy (&optional game)
+  (interactive (list (estones-select-game "Game to copy: ")))
+  (unless game (user-error "No game to copy."))
+  (estones-game-buffer (estones-game-copy game)))
+
+(defun estones-buffer-copy ()
+  "Make a new estones buffer as a copy of the game in the current buffer. The new buffer is treated as a local game, even if copying a remote game."
+  (interactive)
+  (estones-game-buffer (estones-game-copy (estones--require-game))))

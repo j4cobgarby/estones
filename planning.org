@@ -35,7 +35,11 @@ Until the user specifically wants it, no move should be sent to the server. An =
 I see two options:
 - A: Within an OGS game buffer, it truly only shows moves that the OGS server agrees exist in that game, with no branches. Then, to explore and analyse different continuations, we provide a command to make a "duplicate" (or even a "follower" of a game.).
 - B: Add an additional flag to each move for =server-agreed=, which describes whether that move is agreed upon by the server. Those that are not agreed upon can be rendered in a different way. Then we need a distinct way to make a "server move", to distinguish from just considering moves after server-agreed moves. The only case in which we need to make a decision is when playing a move directly following a server-agreed move which has no server-agreed children (otherwise we always make a local branch).
-
+For now, I've done option A, which is way simpler and works well enough. However, it would benefit from the following:
+- Send moves from one game to display in another. Should be able to:
+  - send individual moves if applicable in recipient game,
+  - send whole branches
+  - have a given game buffer automatically update when a move in another game is made (so a game needs to have a list of followers).
 * Mockups for how OGS interface can look
 
 ** When not logged in:
