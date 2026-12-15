@@ -14,6 +14,12 @@
 (defvar-local estones--active-node nil
   "The currently active `estones-node' (within `estones--game's tree.)")
 
+(defvar-local estones--dead-stones nil
+  "A list of stone indices that are currently supposed to be dead.")
+
+(defun estones--reset-dead-stones (&optional idxs)
+  (setq estones--dead-stones idxs))
+
 (defun estones--require-active-node ()
   "Either return current buffer's active node, or error"
   (or estones--active-node (user-error "No active Go node")))
@@ -55,70 +61,15 @@
              (member x (list lo hi half))
              (member y (list lo hi half))))))
 
-(defun estones-board-char (board x y)
-  "Return the correct board markings for a given X Y position on BOARD"
-  (let* ((size (estones-board-size board))
-         (top (= y 0)) (bottom (= (1+ y) size))
-         (left (= x 0)) (right (= (1+ x) size))
-         (star-point))
-    (propertize (cond
-                 ((is-star-point board x y) "╋─")
-                 ((and top left) "┌─")
-                 ((and top right) "┐ ")
-                 ((and bottom left) "└─")
-                 ((and bottom right) "┘ ")
-                 (top "┬─")
-                 (bottom "┴─")
-                 (left "├─")
-                 (right "┤ ")
-                 ("┼─"))
-                'face 'estones-board-face
-                'grid-idx (estones-idx board x y)
-                'help-echo "Play a stone here.")))
-
-(defun estones-stone-char (board x y)
-    (let* ((size (estones-board-size board))
-         (top (= y 0)) (bottom (= (1+ y) size))
-         (left (= x 0)) (right (= (1+ x) size))
-         (colour (estones-stone-at board x y)))
-      (concat (propertize "●"
-                          'face (if (eq colour 'black)
-                                             'estones-black-stone-face
-                                      'estones-white-stone-face)
-                          'grid-idx (estones-idx board x y))
-              (propertize (if right " " "─")
-                          'face 'estones-board-face))))
-
 (defun estones-node-link (node)
   (insert-text-button (estones-coords (estones-node-board-snapshot node)
                                       (estones-move-idx (estones-node-move node)))
                       'action (lambda (_btn) (estones-seek-to node))
                       'follow-link t))
 
-;; (defun estones-node-to-svg-image (node)
-;;   "Make an SVG image from an `estones-node', NODE."
-;;   (let* ((board (estones-node-board-snapshot node))
-;;          (size (estones-board-size board))
-;;          (pad 10.0)
-;;          (tile-size 25.0)
-;;          (svg-size (+ (* 2 pad)
-;;                       (* tile-size (1- size))))
-;;          (end-pad (- svg-size pad))
-;;          (svg (svg-create svg-size svg-size))
-;;          (last-move (estones-node-move node))
-;;          )
-;;     (svg-rectangle svg 0 0 svg-size svg-size :fill "#e2b451")
-;;     (dotimes (row size)
-;;       (let ((y (+ pad (* row tile-size))))
-;;         (svg-line svg pad y end-pad y :stroke "#b78e37"
-;;                   :stroke-width 2)
-;;         (dotimes (col size)
-;;           (let ((x (+ pad (* col tile-size))))
-;;             (svg-line svg x pad x end-pad :stroke "#b78e37"
-;;                       :stroke-width 2)
-;;             (when (is-star-point board col row)
-;;               (svg-circle svg x y 3 :fill "#b78e37"))))))
-;;     (svg-image svg)))
+(defun svg-cross (svg midx midy radius &rest args)
+  (apply #'svg-line svg (- midx radius) (- midy radius) (+ midx radius) (+ midy radius) args)
+  (apply #'svg-line svg (+ midx radius) (- midy radius) (- midx radius) (+ midy radius) args))
 
 (defun estones-svg-tile (x y node)
   "Returns an svg image representing a tile at stone position X, Y in NODE."
@@ -132,7 +83,13 @@
          (stone (estones-stone-at board x y))
          (bg "#e2b451")
          (line "#493b05")
-         (svg (svg-create tile-size tile-size :stroke line :stroke-width 1)))
+         (svg (svg-create tile-size tile-size :stroke line :stroke-width 1))
+         (idx (estones-idx board x y))
+         (dead? (member idx estones--dead-stones))
+         (stone-colour (when stone
+                         (concat (if (eql stone 'black)
+                                     "#000000" "#ffffff")
+                                 (when dead? "90")))))
     (svg-rectangle svg 0 0 tile-size tile-size :fill bg :stroke-width 0)
     (unless left-edge
       (svg-line svg 0 tile-mid tile-mid tile-mid))
@@ -145,19 +102,17 @@
     (when (is-star-point board x y)
       (svg-circle svg tile-mid tile-mid 3 :fill line :stroke-width 0))
     (when stone
-      (svg-circle svg tile-mid tile-mid (* tile-mid 0.9)
-                  :fill (if (eql stone 'black)
-                            "black"
-                          "white")))
-    (when (and last-move (= (estones-move-idx last-move)
-              (estones-idx board x y)))
+      (svg-circle svg tile-mid tile-mid (* tile-mid 0.9) :fill stone-colour))
+    (when (and last-move (eq (estones-move-idx last-move) idx))
       (svg-circle svg tile-mid tile-mid (* tile-mid 0.6)
                   :stroke (if (eql stone 'black)
                               "white"
                             "black")
                   :stroke-width 2 :fill "#00000000"))
+    (when dead?
+      (svg-cross svg tile-mid tile-mid (* tile-mid 0.5) :stroke "#ff5050" :stroke-width 2))
     (propertize " " 'display (svg-image svg :ascent 'center)
-                'grid-idx (estones-idx board x y))))
+                'grid-idx idx)))
 
 (defun estones-display-svg (node)
   (let* ((board (estones-node-board-snapshot node))
@@ -180,26 +135,9 @@
     (insert (format "%s (black) VS %s (white)\n"
                     (estones-game-black-name game)
                     (estones-game-white-name game)))
+    ;; Board
     (estones-display-svg active-node)
-    ;; (dotimes (y size)
-    ;;   ;; Row labels
-    ;;   (insert (propertize
-    ;;            (format "%2d " (- (estones-board-size board) y))
-    ;;            'face 'estones-board-face))
-    ;;   ;; Board
-    ;;   (dotimes (x size)
-    ;;     (insert (if (estones-stone-at board x y)
-    ;;                 (estones-stone-char board x y)
-    ;;               (estones-board-char board x y))))
-    ;;   (insert "\n"))
-    ;; Column labels
-    ;; (insert (propertize "   " 'face 'estones-board-face))
-    ;; (dotimes (x size)
-    ;;   (insert (propertize
-    ;;            (format "%c " (aref estones-columns x))
-    ;;            'face 'estones-board-face)))
-    ;; (insert "\n")
-    ;; Game status
+    ;; Sibling moves
     (let ((siblings (estones--siblings active-node)))
       (insert "Siblings: ")
       (dolist (sib siblings)
@@ -208,22 +146,25 @@
         (if (eq sib active-node) (insert ">"))
         (insert "  "))
       (insert "\n"))
+    ;; Current move info
     (insert (format "Move %d -- "
                     (estones-node-move-number active-node)))
-    (insert (format "%s to play \n" (if last-move
-                                        (estones-other-colour (estones-move-colour last-move))
-                                      'black)))
-    (let ((prisoners (estones-board-prisoners board)))
-      (insert (format "Prisoner points: (black) %d | (white) %d\n"
-                      (car prisoners) (cdr prisoners))))
+    (if (estones-node-both-passed active-node)
+        (pcase-let* ((`(,score-black . ,score-white) (estones-score-game)))
+          (insert (format "game over (both passed)\n\nScore: B: %g, W: %g"
+                          score-black score-white)))
+      (insert (format "%s to play \n" (if last-move
+                                          (estones-other-colour (estones-move-colour last-move))
+                                        'black)))
+      (let ((prisoners (estones-board-prisoners board)))
+        (insert (format "Prisoner points: B: %d  W: %d\n"
+                        (car prisoners) (cdr prisoners)))))
     (when-let* ((children (estones-node-children active-node))
                 (mainline (estones-node-main-move active-node)))
       (insert "\nContinuations: ")
       (dolist (child children)
         (if (eq child mainline) (insert "*"))
         (estones-node-link child)
-        ;; (insert (estones-coords board
-        ;;                         (estones-move-idx (estones-node-move child))))
         (insert "  ")))
     (goto-char save-point)))
 
@@ -236,11 +177,11 @@
   :parent special-mode-map
   "RET" #'estones-make-move-at-point
   "SPC" #'estones-make-move-at-point
-  "M-n" #'estones-seek-forward
-  "M-p" #'estones-seek-back
-  "M-f" #'estones-seek-sibling
-  "M-b" #'estones-seek-sibling-back
-  "<mouse-1>" #'estones-make-move-at-mouse)
+  "k" #'estones-toggle-group-dead-at-point
+  "n" #'estones-seek-forward
+  "p" #'estones-seek-back
+  "f" #'estones-seek-sibling
+  "b" #'estones-seek-sibling-back)
 
 (define-derived-mode estones-mode special-mode "Estones"
   "Major mode for playing Go.
@@ -270,8 +211,11 @@ It should then do something which amounts to playing that move after `estones--a
 (defun estones-make-move-directly (idx &optional colour)
   "Directly make a move from the currently active node."
   (interactive (list (read-number "Index: ")))
+  (when (estones-node-both-passed (estones--require-active-node))
+    (user-error "Cannot play anymore; both players passed."))
   (let ((node (estones--require-active-node)))
     (setq estones--active-node (estones-play-after-node node colour idx))
+    (estones--reset-dead-stones)
     (estones-render-current)))
 
 (defun estones-make-move-at-point ()
@@ -287,6 +231,10 @@ It should then do something which amounts to playing that move after `estones--a
     (unless stone-idx (user-error "Cannot play a stone here; not on board."))
     (funcall estones-make-move-lambda stone-idx)))
 
+(defun estones-pass-move ()
+  (interactive)
+  (funcall estones-make-move-lambda nil))
+
 (defmacro estones-for-each-buffer (body)
   "Do BODY with each buffer that's in `estones-mode'."
   `(dolist (buf (buffer-list))
@@ -298,6 +246,7 @@ It should then do something which amounts to playing that move after `estones--a
 
 (defun estones-seek-to (node)
   (setq estones--active-node node)
+  (estones--reset-dead-stones)
   (estones-render-current))
 
 (defun estones-seek-back ()
@@ -337,6 +286,42 @@ It should then do something which amounts to playing that move after `estones--a
   (estones-seek-to
    (estones--sibling (estones--require-active-node)
                      (- offset))))
+
+;;; Scoring
+
+(defun estones-scoring-p ()
+  "Is the active game in scoring phase?"
+  (estones-node-both-passed (estones--require-active-node)))
+
+(defun estones-score-game ()
+  "Returns (WHITE . BLACK) score of active game."
+  (estones--calculate-score (estones-node-board-snapshot (estones--require-active-node))
+                            estones--dead-stones))
+
+(defun estones--set-group-dead (idx dead?)
+  "Set the group around IDX's dead status. If DEAD? is nil, then make it not dead, otherwise make them dead."
+  (let ((group (car (estones-expand (estones-node-board-snapshot (estones--require-active-node))
+                                idx))))
+    (setq estones--dead-stones
+          ;; Either add (if dead) or remove the group in `estones--dead-stones'
+          (funcall (if dead? #'seq-union #'seq-difference)
+                   estones--dead-stones group
+                   #'equal))))
+
+(defun estones--toggle-group-dead (idx)
+  "Toggle the dead-status of the group around IDX."
+  (estones--set-group-dead idx (not (member idx estones--dead-stones))))
+
+(defun estones-toggle-group-dead-at-point ()
+  (interactive)
+  (unless (estones-scoring-p)
+    (user-error "No purpose in considering dead groups until game is over."))
+  (let ((idx (get-text-property (point) 'grid-idx)))
+    (unless idx (user-error "Point must be over an intersection on the board"))
+    (unless (aref (estones-board-grid (estones-node-board-snapshot (estones--require-active-node))) idx)
+      (user-error "Cannot kill empty group"))
+    (estones--toggle-group-dead idx)
+    (estones-render-current)))
 
 ;;; Lobby/Entering games
 

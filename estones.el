@@ -45,7 +45,7 @@ as well as the MOVE that led to it."
   children                ; all continuations
   main-move               ; a NODE, not a move
   move-number
-  )
+  both-passed)
 
 (cl-defmethod cl-print-object ((n estones-node) stream)
   (princ (format "#<estones-node move=%S (%d children)>"
@@ -76,8 +76,7 @@ as well as the MOVE that led to it."
   white-name              ; White player's name
   black-is-local          ; t if I can make moves for black
   white-is-local          ; t if I can make moves for white
-  (has-ended nil)         ; t if game has ended
-  title)                                ; Name of the game
+  title)                  ; Name of the game
 
 (cl-defmethod cl-print-object ((g estones-game) stream)
   (princ (format "#<estones-game '%s'>" title)
@@ -97,7 +96,6 @@ as well as the MOVE that led to it."
                       :white-name (estones-game-white-name game)
                       :black-is-local (or local (estones-game-black-is-local game))
                       :white-is-local (or local (estones-game-white-is-local game))
-                      :has-ended (estones-game-has-ended game)
                       :title (concat "Copy of "(estones-game-title game))))
 
 (defun estones-local-to-playp (game)
@@ -188,6 +186,32 @@ Returns (STONES . LIBERTIES), where STONES is a list of all stones in the group,
               (push neighb-idx liberties))))))
     (cons stones liberties)))
 
+(defun estones-expand (board idx)
+  "Find the extend of a region bordered by stones. Returns (POINTS . SURROUNDING), where points are the empty points, and surrounding is a list (COLOUR . IDX) of the surrounding stones."
+  (let* ((grid (estones-board-grid board))
+         (group-value (aref grid idx))
+         (points (list idx))
+         (surrounding))
+    (named-let expand ((from idx))
+      (dolist (neighb-idx (estones-board-neighbours board from))
+        (let ((neighb (aref grid neighb-idx)))
+          (if (eq neighb group-value)
+              (unless (member neighb-idx points)
+                (push neighb-idx points)
+                (expand neighb-idx))
+            (cl-pushnew (cons neighb neighb-idx) surrounding :test 'equal)))))
+    (cons points surrounding)))
+
+(defun estones-all-regions-of (board type)
+  "Return all groups of connected points on BOARD that are all TYPE, where TYPE is either `black', `white', or `nil' for empty points. Each group is as returned from `estones-expand': (POINTS . SURROUNDING)."
+  (let ((groups nil)
+        (grid (estones-board-grid board)))
+    (dotimes (idx (* (estones-board-size board) (estones-board-size board)))
+      (unless (any (lambda (grp) (memq idx (car grp))) groups)
+        (when (eq type (aref grid idx))
+          (push (estones-expand board idx) groups))))
+    groups))
+
 (defun estones-play (board colour idx)
   "Play a COLOUR stone on the BOARD at index IDX.
 If IDX is nil, pass.
@@ -255,24 +279,65 @@ Returns the new move, and also modifies the BOARD's history mainline."
 If COLOUR is nil, play stones taking in turns between colours.
 If a move at IDX already has been played after NODE, it's not added again, and the exist continuation is returned.
 Otherwise, the new node is returned."
-  
   (let ((existing (cl-find-if (lambda (child)
                                 (let ((m (estones-node-move child)))
-                                  (and m (= (estones-move-idx m) idx))))
+                                  (and m (eq (estones-move-idx m) idx))))
                               (estones-node-children node))))
     (if existing
         existing
       (unless colour
         (setq colour (estones-next-move-colour (estones-node-move node))))
       (let* ((board-cpy (estones-board-deep-copy (estones-node-board-snapshot node)))
+             (both-passed (and (estones-node-move node)
+                               (null (estones-move-idx (estones-node-move node)))
+                               (null idx)))
              (new-move (estones-play board-cpy colour idx))
              (new-node (estones-node--make :move new-move
                                            :board-snapshot board-cpy
                                            :parent node
                                            :children nil
                                            :main-move nil
-                                           :move-number (1+ (estones-node-move-number node)))))
+                                           :move-number (1+ (estones-node-move-number node))
+                                           :both-passed both-passed)))
         (push new-node (estones-node-children node))
         (setf (estones-node-main-move node) new-node)))))
+
+(defun estones--empty-group-owner (group)
+  "Is GROUP, a (POINTS . ((COLOUR . IDX) ...)), surrounded by one colour only? Return the colour if so, or `nil'."
+  (let* ((surrounding (cdr group))
+         (first-colour (car (car surrounding))))
+    (if (all (lambda (surr) (eq (car surr) first-colour)) surrounding)
+        first-colour
+      nil)))
+
+(defun estones--point-owner (board idx)
+  "See `estones--empty-group-owner'"
+  (estones--empty-group-owner (estones-expand board idx)))
+
+(defun estones--calculate-territory (board dead-stones)
+  "Calculate territory for a go BOARD, which is an `estones-board'. Returns score as (BLACK . WHITE), giving points for each dead stone.
+DEAD-STONES is taken as a list of indices in the board grid which are presumed dead."
+  (let* ((board-nodead (estones-board-deep-copy board))
+         (black-territory 0)
+         (white-territory 0))
+    ;; Remove dead stones from temporary board
+    (dolist (dead-idx dead-stones)
+      (if (eq 'black (aref (estones-board-grid board-nodead) dead-idx))
+          (incf white-territory)
+        (incf black-territory))
+      (setf (aref (estones-board-grid board-nodead) dead-idx) nil))
+    ;; Count aggregate size of fully-owned empty groups
+    (dolist (region (estones-all-regions-of board-nodead nil))
+      (pcase (estones--empty-group-owner region)
+        ('black (incf black-territory (length (car region))))
+        ('white (incf white-territory (length (car region))))))
+    (cons black-territory white-territory)))
+
+(defun estones--calculate-score (board dead-stones)
+  "Calculate total score for a go BOARD, given that the indices in DEAD-STONES are to be removed."
+  (pcase-let ((`(,black-territory . ,white-territory) (estones--calculate-territory board dead-stones))
+              (`(,blacks-prisoners . ,whites-prisoners) (estones-board-prisoners board)))
+    (cons (+ black-territory blacks-prisoners)
+          (+ white-territory whites-prisoners (estones-board-komi board)))))
 
 (provide 'estones-functionality)
