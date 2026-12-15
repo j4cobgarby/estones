@@ -17,6 +17,14 @@
 (defvar-local estones--dead-stones nil
   "A list of stone indices that are currently supposed to be dead.")
 
+(defvar-local estones--svg-tile-size 20
+  "Per-tile size for rendering Estones SVG.")
+
+(put 'estones--svg-tile-size 'custom-set
+     (lambda (sym val)
+       (set-default sym val)
+       (estones-render-current)))
+
 (defun estones--reset-dead-stones (&optional idxs)
   (setq estones--dead-stones idxs))
 
@@ -77,7 +85,7 @@
          (size (estones-board-size board))
          (left-edge (= x 0)) (right-edge (= x (1- size)))
          (top-edge (= y 0)) (bottom-edge (= y (1- size)))
-         (tile-size 20.0)
+         (tile-size estones--svg-tile-size)
          (tile-mid (/ tile-size 2.0))
          (last-move (estones-node-move node))
          (stone (estones-stone-at board x y))
