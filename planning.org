@@ -22,7 +22,7 @@ OGS uses websockets for basically everything. We can set up callbacks after conn
 Authenticating just consists of sending a ["authenticate", {"jwt": ...}] message. The jwt value is like an auth token, which right now the easiest way to get seems to be from a signed-in browser at [[https://online-go.com/api/v1/ui/config]].
 Right after connecting, OGS sends a bunch of messages. The main interesting one is "active_game", of which it will send one for every currently active game of the logged in account. It's from this that we get the game IDs, which are just numbers.
 *** Playing a game
-To play in an already active game, we have to send a "game/connect" (see ogs-game-connect). This will send a few message types:
+To play in an already active game, we have to send a "game/connect" (see ogs--game-connect). This will send a few message types:
 
 "game/{id}/gamedata" is the most interesting, and gives us a snapshot of the entire game state, in the [[https://docs.online-go.com/goban/interfaces/GobanEngineConfig.html][GobanEngineConfig]] format. This contains a list of all moves in the game, which we can use to construct the game tree.
   

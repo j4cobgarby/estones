@@ -1,8 +1,8 @@
-;;; -*- lexical-binding: t; -*-
+;;; estones.el --- An implementation of the game of Go -*- lexical-binding: t; -*-
 
 (require 'cl-lib)
 
-(defconst estones-columns "ABCDEFGHJKLMNOPQRSTUVWXYZ"
+(defconst estones--column-glyphs "ABCDEFGHJKLMNOPQRSTUVWXYZ"
   "Column letters for board coords (no I)")
 
 (cl-defstruct (estones-move (:constructor estones-move--make))
@@ -23,7 +23,7 @@ PRISONERS is a tuple (black's prisoners . white's prisoners)."
   ko
   prisoners)
 
-(defun estones-board-deep-copy (board)
+(defun estones-board--deep-copy (board)
   (estones-board--make :size (estones-board-size board)
                    :komi (estones-board-komi board)
                    :grid (copy-sequence (estones-board-grid board))
@@ -31,6 +31,7 @@ PRISONERS is a tuple (black's prisoners . white's prisoners)."
                    :prisoners (let ((prisoners (estones-board-prisoners board)))
                                 (cons (car prisoners) (cdr prisoners)))))
 
+;; Nicer printing of estones-boards, for debugging
 (cl-defmethod cl-print-object ((b estones-board) stream)
   (princ (format "#<estones-board %d>" (estones-board-size b))
          stream))
@@ -53,18 +54,18 @@ as well as the MOVE that led to it."
                        (board (estones-node-board-snapshot n)))
                    (when mv (format "[%S %s]"
                             (estones-move-colour mv)
-                            (estones-coords board (estones-move-idx mv)))))
+                            (estones--coords board (estones-move-idx mv)))))
                  (length (estones-node-children n)))
          stream))
 
-(defun estones-node-deep-copy (node &optional parent)
+(defun estones-node--deep-copy (node &optional parent)
   "Return a deep copy of NODE, including recursive copies of its children. PARENT is used as the copy's parent."
   (let ((new-node (estones-node--make :move (estones-node-move node)
-                                      :board-snapshot (estones-board-deep-copy (estones-node-board-snapshot node))
+                                      :board-snapshot (estones-board--deep-copy (estones-node-board-snapshot node))
                                       :parent parent
                                       :move-number (estones-node-move-number node))))
     (dolist (child (estones-node-children node) new-node)
-      (let ((new-child (estones-node-deep-copy child new-node)))
+      (let ((new-child (estones-node--deep-copy child new-node)))
         (when (eq child (estones-node-main-move node))
           (setf (estones-node-main-move new-node) new-child))
         (push new-child (estones-node-children new-node))))))
@@ -82,31 +83,31 @@ as well as the MOVE that led to it."
   (princ (format "#<estones-game '%s'>" title)
          stream))
 
-(defun estones-game-main-leaf (game)
+(defun estones-game--main-leaf (game)
   "Find the leaf of the main line in GAME."
   (let ((node (estones-game-root game)))
     (while (estones-node-main-move node)
       (setq node (estones-node-main-move node)))
     node))
 
-(defun estones-game-copy (game &optional local)
+(defun estones-game--deep-copy (game &optional local)
   "Make a deep copy of GAME."
-  (estones-game--make :root (estones-node-deep-copy (estones-game-root game))
+  (estones-game--make :root (estones-node--deep-copy (estones-game-root game))
                       :black-name (estones-game-black-name game)
                       :white-name (estones-game-white-name game)
                       :black-is-local (or local (estones-game-black-is-local game))
                       :white-is-local (or local (estones-game-white-is-local game))
                       :title (concat "Copy of "(estones-game-title game))))
 
-(defun estones-local-to-playp (game)
+(defun estones--local-to-play-p (game)
   "Is it currently a local player's turn in GAME, following the mainline leaf node?"
-  (if (eql 'black (estones-next-move-colour (estones-node-move (estones-game-main-leaf game))))
+  (if (eql 'black (estones--next-move-colour (estones-node-move (estones-game--main-leaf game))))
       (estones-game-black-is-local game)
     (estones-game-white-is-local game)))
 
-(defun estones-setup-board (board size)
+(defun estones--setup-board (board size)
   "Initialises a board by setting its SIZE. Its grid is set to a blank grid of the correct size."
-  (unless (and (integerp size) (<= 2 size (length estones-columns)))
+  (unless (and (integerp size) (<= 2 size (length estones--column-glyphs)))
     (user-error "Bad board size: %s" size))
   (setf (estones-board-size board) size)
   (let ((size (estones-board-size board)))
@@ -115,36 +116,36 @@ as well as the MOVE that led to it."
           (estones-board-prisoners board) (cons 0 0)))
   board)
 
-(defun estones-idx (board x y)
+(defun estones--idx (board x y)
   "Convert x-y coords to vector index. BOARD is either an `estones-board' or a number for the board size."
   (let ((board-size (if (numberp board)
                         board
                       (estones-board-size board))))
       (+ x (* y board-size))))
 
-(defun estones-xy (board idx)
+(defun estones--xy (board idx)
   "Convert vector index to x-y coords"
   (let ((size (estones-board-size board)))
     (cons (% idx size) (/ idx size))))
 
-(defun estones-coords (board idx)
+(defun estones--coords (board idx)
   "Convert an index IDX into textual human-readable coordinates"
   (if idx
-      (pcase-let* ((`(,x . ,y) (estones-xy board idx))
-                   (column (aref estones-columns x))
+      (pcase-let* ((`(,x . ,y) (estones--xy board idx))
+                   (column (aref estones--column-glyphs x))
                    (row (number-to-string
                          (- (estones-board-size board) y))))
         (format "%c%s" column row))
     "(pass)"))
 
-(defun estones-stone-at (board x y)
+(defun estones--stone-at (board x y)
   "Return stone at coords X, Y"
-  (aref (estones-board-grid board) (estones-idx board x y)))
+  (aref (estones-board-grid board) (estones--idx board x y)))
 
-(defun estones-board-neighbours (board idx)
+(defun estones-board--neighbours (board idx)
   "Adjacent neighbours of point IDX."
   (let* ((size (estones-board-size board))
-         (xy (estones-xy board idx))
+         (xy (estones--xy board idx))
          (x (car xy))
          (y (cdr xy))
          neighbs)
@@ -154,17 +155,17 @@ as well as the MOVE that led to it."
     (when (< y (1- size)) (push (+ idx size) neighbs))
     neighbs))
 
-(defun estones-other-colour (col)
+(defun estones--other-colour (col)
   (pcase col
     ('black 'white)
     (_ 'black)))
 
-(defun estones-next-move-colour (prev-move)
+(defun estones--next-move-colour (prev-move)
   (if prev-move
-      (estones-other-colour (estones-move-colour prev-move))
+      (estones--other-colour (estones-move-colour prev-move))
     'black))
     
-(defun estones-group (board idx stones liberties)
+(defun estones--group (board idx stones liberties)
   "Find the extent of a group including stone at IDX.
 STONES and LIBERTIES are used for recursion, so just pass them as nil when calling this.
 Returns (STONES . LIBERTIES), where STONES is a list of all stones in the group, and LIBERTIES is all adjacent empty points."
@@ -172,28 +173,28 @@ Returns (STONES . LIBERTIES), where STONES is a list of all stones in the group,
          (colour (aref grid idx)))
     (unless (member idx stones)
       (push idx stones))
-    (dolist (neighb-idx (estones-board-neighbours board idx))
+    (dolist (neighb-idx (estones-board--neighbours board idx))
       (unless (or
                (member neighb-idx stones)
                (member neighb-idx liberties))
         (let ((neighb (aref grid neighb-idx)))
           (if neighb
               (when (eq neighb colour)
-                (let ((rec-pair (estones-group board neighb-idx (cons neighb-idx stones) liberties)))
+                (let ((rec-pair (estones--group board neighb-idx (cons neighb-idx stones) liberties)))
                   (setq stones (car rec-pair))
                   (setq liberties (cdr rec-pair))))
             (unless (member neighb-idx liberties)
               (push neighb-idx liberties))))))
     (cons stones liberties)))
 
-(defun estones-expand (board idx)
+(defun estones--expand (board idx)
   "Find the extend of a region bordered by stones. Returns (POINTS . SURROUNDING), where points are the empty points, and surrounding is a list (COLOUR . IDX) of the surrounding stones."
   (let* ((grid (estones-board-grid board))
          (group-value (aref grid idx))
          (points (list idx))
          (surrounding))
     (named-let expand ((from idx))
-      (dolist (neighb-idx (estones-board-neighbours board from))
+      (dolist (neighb-idx (estones-board--neighbours board from))
         (let ((neighb (aref grid neighb-idx)))
           (if (eq neighb group-value)
               (unless (member neighb-idx points)
@@ -202,24 +203,24 @@ Returns (STONES . LIBERTIES), where STONES is a list of all stones in the group,
             (cl-pushnew (cons neighb neighb-idx) surrounding :test 'equal)))))
     (cons points surrounding)))
 
-(defun estones-all-regions-of (board type)
-  "Return all groups of connected points on BOARD that are all TYPE, where TYPE is either `black', `white', or `nil' for empty points. Each group is as returned from `estones-expand': (POINTS . SURROUNDING)."
+(defun estones--all-regions-of (board type)
+  "Return all groups of connected points on BOARD that are all TYPE, where TYPE is either `black', `white', or `nil' for empty points. Each group is as returned from `estones--expand': (POINTS . SURROUNDING)."
   (let ((groups nil)
         (grid (estones-board-grid board)))
     (dotimes (idx (* (estones-board-size board) (estones-board-size board)))
       (unless (any (lambda (grp) (memq idx (car grp))) groups)
         (when (eq type (aref grid idx))
-          (push (estones-expand board idx) groups))))
+          (push (estones--expand board idx) groups))))
     groups))
 
-(defun estones-play (board colour idx)
+(defun estones--play (board colour idx)
   "Play a COLOUR stone on the BOARD at index IDX.
 If IDX is nil, pass.
 Returns the new move, and also modifies the BOARD's history mainline."
   (let* ((grid (estones-board-grid board))
          (size (estones-board-size board))
          (prev-ko (estones-board-ko board))
-         (opp (estones-other-colour colour))
+         (opp (estones--other-colour colour))
          (captured-stones nil)
          (new-ko nil))
     (when idx
@@ -233,14 +234,14 @@ Returns the new move, and also modifies the BOARD's history mainline."
         (user-error "Illegal move: %s recaptures ko point" idx))
       (aset grid idx colour)
       ;; Check if the new stone captures any neighbouring groups:
-      (dolist (neighb (estones-board-neighbours board idx))
+      (dolist (neighb (estones-board--neighbours board idx))
         (when (eql (aref grid neighb) opp)
-          (let ((group (estones-group board neighb nil nil)))
+          (let ((group (estones--group board neighb nil nil)))
             (unless (cdr group)
               (dolist (taken (car group))
                 (aset grid taken nil)
                 (push taken captured-stones))))))
-      (let ((group (estones-group board idx nil nil)))
+      (let ((group (estones--group board idx nil nil)))
         ;; Check if new stone is suicicide:
         (unless (cdr group)
           (aset grid idx nil)
@@ -257,24 +258,24 @@ Returns the new move, and also modifies the BOARD's history mainline."
     (setf (estones-board-ko board) new-ko)
     (estones-move--make :colour colour :idx idx)))
 
-(defun estones-new-gametree (size komi)
+(defun estones--new-gametree (size komi)
   "Creates a brand new game with given board SIZE and KOMI, returning the root node."
   (estones-node--make :board-snapshot (let ((board (estones-board--make :komi komi)))
-                                    (estones-setup-board board size))
+                                    (estones--setup-board board size))
                       :move-number 0))
 
-(defun estones-new-local-game (size komi &optional black-name white-name title)
+(defun estones--new-local-game (size komi &optional black-name white-name title)
   "Creates a new game with given board SIZE and KOMI."
   (interactive "nBoard size: \nnKomi: \nsBlack: \nsWhite: \nsTitle: ")
   (estones-game-buffer (estones-game--make
-    :root (estones-new-gametree size komi)
+    :root (estones--new-gametree size komi)
     :black-name (or black-name "Black")
     :white-name (or white-name "White")
     :title (or title "Unnamed Local Game")
     :black-is-local t
     :white-is-local t)))
 
-(defun estones-play-after-node (node colour idx)
+(defun estones--play-after-node (node colour idx)
   "Play a new move in a game tree after a given NODE, also setting it as the main continuation.
 If COLOUR is nil, play stones taking in turns between colours.
 If a move at IDX already has been played after NODE, it's not added again, and the exist continuation is returned.
@@ -286,12 +287,12 @@ Otherwise, the new node is returned."
     (if existing
         existing
       (unless colour
-        (setq colour (estones-next-move-colour (estones-node-move node))))
-      (let* ((board-cpy (estones-board-deep-copy (estones-node-board-snapshot node)))
+        (setq colour (estones--next-move-colour (estones-node-move node))))
+      (let* ((board-cpy (estones-board--deep-copy (estones-node-board-snapshot node)))
              (both-passed (and (estones-node-move node)
                                (null (estones-move-idx (estones-node-move node)))
                                (null idx)))
-             (new-move (estones-play board-cpy colour idx))
+             (new-move (estones--play board-cpy colour idx))
              (new-node (estones-node--make :move new-move
                                            :board-snapshot board-cpy
                                            :parent node
@@ -312,12 +313,12 @@ Otherwise, the new node is returned."
 
 (defun estones--point-owner (board idx)
   "See `estones--empty-group-owner'"
-  (estones--empty-group-owner (estones-expand board idx)))
+  (estones--empty-group-owner (estones--expand board idx)))
 
 (defun estones--calculate-territory (board dead-stones)
   "Calculate territory for a go BOARD, which is an `estones-board'. Returns score as (BLACK . WHITE), giving points for each dead stone.
 DEAD-STONES is taken as a list of indices in the board grid which are presumed dead."
-  (let* ((board-nodead (estones-board-deep-copy board))
+  (let* ((board-nodead (estones-board--deep-copy board))
          (black-territory 0)
          (white-territory 0))
     ;; Remove dead stones from temporary board
@@ -327,7 +328,7 @@ DEAD-STONES is taken as a list of indices in the board grid which are presumed d
         (incf black-territory))
       (setf (aref (estones-board-grid board-nodead) dead-idx) nil))
     ;; Count aggregate size of fully-owned empty groups
-    (dolist (region (estones-all-regions-of board-nodead nil))
+    (dolist (region (estones--all-regions-of board-nodead nil))
       (pcase (estones--empty-group-owner region)
         ('black (incf black-territory (length (car region))))
         ('white (incf white-territory (length (car region))))))
@@ -341,3 +342,5 @@ DEAD-STONES is taken as a list of indices in the board grid which are presumed d
           (+ white-territory whites-prisoners (estones-board-komi board)))))
 
 (provide 'estones-functionality)
+
+;;; estones.el ends here

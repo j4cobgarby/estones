@@ -1,4 +1,4 @@
-;; -*- lexical-binding: t; -*-
+;;; estones-buffer.el --- Playing go games visually in a buffer -*- lexical-binding: t; -*-
 
 (require 'cl-lib)
 (require 'estones-functionality)
@@ -50,36 +50,36 @@
 
 ;;;; Rendering Logic
 
-(defun star-offset (size) (if (>= size 13) 3 2))
-(defun star-center? (size)
+(defun estones--star-offset (size) (if (>= size 13) 3 2))
+(defun estones--star-center? (size)
   (and (oddp size) (>= size 13)))
-(defun star-middle? (size)
+(defun estones--star-middle? (size)
   (and (oddp size) (>= size 15)))
 
-(defun is-star-point (board x y)
+(defun estones--is-star-point? (board x y)
   (let* ((size (estones-board-size board))
-         (lo (star-offset size))
+         (lo (estones--star-offset size))
          (hi (- size lo 1))
          (half (/ size 2)))
     (or (and (member x (list lo hi))
              (member y (list lo hi)))
-        (and (star-center? size)
+        (and (estones--star-center? size)
              (eql x half) (eql y half))
-        (and (star-middle? size)
+        (and (estones--star-middle? size)
              (member x (list lo hi half))
              (member y (list lo hi half))))))
 
-(defun estones-node-link (node)
-  (insert-text-button (estones-coords (estones-node-board-snapshot node)
+(defun estones--node-link (node)
+  (insert-text-button (estones--coords (estones-node-board-snapshot node)
                                       (estones-move-idx (estones-node-move node)))
-                      'action (lambda (_btn) (estones-seek-to node))
+                      'action (lambda (_btn) (estones--seek-to node))
                       'follow-link t))
 
 (defun svg-cross (svg midx midy radius &rest args)
   (apply #'svg-line svg (- midx radius) (- midy radius) (+ midx radius) (+ midy radius) args)
   (apply #'svg-line svg (+ midx radius) (- midy radius) (- midx radius) (+ midy radius) args))
 
-(defun estones-svg-tile (x y node)
+(defun estones--svg-tile (x y node)
   "Returns an svg image representing a tile at stone position X, Y in NODE."
   (let* ((board (estones-node-board-snapshot node))
          (size (estones-board-size board))
@@ -88,11 +88,11 @@
          (tile-size estones--svg-tile-size)
          (tile-mid (/ tile-size 2.0))
          (last-move (estones-node-move node))
-         (stone (estones-stone-at board x y))
-         (bg "#e2b451")
+         (stone (estones--stone-at board x y))
+         (bg "#eS2b451")
          (line "#493b05")
          (svg (svg-create tile-size tile-size :stroke line :stroke-width 1))
-         (idx (estones-idx board x y))
+         (idx (estones--idx board x y))
          (dead? (member idx estones--dead-stones))
          (stone-colour (when stone
                          (concat (if (eql stone 'black)
@@ -107,7 +107,7 @@
       (svg-line svg tile-mid 0 tile-mid tile-mid))
     (unless bottom-edge
       (svg-line svg tile-mid tile-mid tile-mid tile-size))
-    (when (is-star-point board x y)
+    (when (estones--is-star-point? board x y)
       (svg-circle svg tile-mid tile-mid 3 :fill line :stroke-width 0))
     (when stone
       (svg-circle svg tile-mid tile-mid (* tile-mid 0.9) :fill stone-colour))
@@ -122,15 +122,15 @@
     (propertize " " 'display (svg-image svg :ascent 'center)
                 'grid-idx idx)))
 
-(defun estones-display-svg (node)
+(defun estones--display-svg (node)
   (let* ((board (estones-node-board-snapshot node))
          (size (estones-board-size board)))
     (dotimes (y size)
       (dotimes (x size)
-        (insert (estones-svg-tile x y node)))
+        (insert (estones--svg-tile x y node)))
       (newline))))
 
-(defun estones-render (game active-node)
+(defun estones--render (game active-node)
   "Mainly called by `estones-render-current' to draw a Go board state."
   (let* ((board (estones-node-board-snapshot active-node))
          (last-move (estones-node-move active-node))
@@ -144,13 +144,13 @@
                     (estones-game-black-name game)
                     (estones-game-white-name game)))
     ;; Board
-    (estones-display-svg active-node)
+    (estones--display-svg active-node)
     ;; Sibling moves
     (let ((siblings (estones--siblings active-node)))
       (insert "Siblings: ")
       (dolist (sib siblings)
         (if (eq sib active-node) (insert "<"))
-        (estones-node-link sib)
+        (estones--node-link sib)
         (if (eq sib active-node) (insert ">"))
         (insert "  "))
       (insert "\n"))
@@ -162,7 +162,7 @@
           (insert (format "game over (both passed)\n\nScore: B: %g, W: %g"
                           score-black score-white)))
       (insert (format "%s to play \n" (if last-move
-                                          (estones-other-colour (estones-move-colour last-move))
+                                          (estones--other-colour (estones-move-colour last-move))
                                         'black)))
       (let ((prisoners (estones-board-prisoners board)))
         (insert (format "Prisoner points: B: %d  W: %d\n"
@@ -172,19 +172,20 @@
       (insert "\nContinuations: ")
       (dolist (child children)
         (if (eq child mainline) (insert "*"))
-        (estones-node-link child)
+        (estones--node-link child)
         (insert "  ")))
     (goto-char save-point)))
 
 (defun estones-render-current ()
-  (estones-render (estones--require-game) (estones--require-active-node)))
+  (estones--render (estones--require-game) (estones--require-active-node)))
 
 ;;;; Mode stuff
 
 (defvar-keymap estones-mode-map
   :parent special-mode-map
-  "RET" #'estones-make-move-at-point
-  "SPC" #'estones-make-move-at-point
+  "RET" #'estones--make-move-at-point
+  "SPC" #'estones--make-move-at-point
+  "." #'estones--pass-move
   "k" #'estones-toggle-group-dead-at-point
   "n" #'estones-seek-forward
   "p" #'estones-seek-back
@@ -198,52 +199,52 @@
   (setq-local cursor-type 'hollow))
 
 (defun estones-game-buffer (game &optional jump-to-end)
-  
+  "Create and open a buffer to play GAME, which is a an `estones-game'. If JUMP-TO-END, then the initial view is the end of the mainline."
   (let ((buf (generate-new-buffer (format "*Go '%s'*" (estones-game-title game)))))
     (with-current-buffer buf
       (estones-mode)
       (setq estones--game game)
       (setq estones--active-node (if jump-to-end
-                                     (estones-game-main-leaf estones--game)
+                                     (estones-game--main-leaf estones--game)
                                    (estones-game-root estones--game)))
       (estones-render-current))
     (pop-to-buffer-same-window buf)
     buf))
 
-(defvar-local estones-make-move-lambda
-  (lambda (idx) (estones-make-move-directly idx))
+(defvar-local estones--make-move-lambda
+  (lambda (idx) (estones--make-move-directly idx))
   "This is called when a user interactively tries to play a move in an estones buffer. The purpose is so that external Go game interfaces (like OGS) can be implemented.
 It should be a function which takes one argument: the index to play a stone at.
 It should then do something which amounts to playing that move after `estones--active-node' and updating `estones--game' (and probably `estones--active-node'.")
 
-(defun estones-make-move-directly (idx &optional colour)
+(defun estones--make-move-directly (idx &optional colour)
   "Directly make a move from the currently active node."
   (interactive (list (read-number "Index: ")))
   (when (estones-node-both-passed (estones--require-active-node))
     (user-error "Cannot play anymore; both players passed."))
   (let ((node (estones--require-active-node)))
-    (setq estones--active-node (estones-play-after-node node colour idx))
+    (setq estones--active-node (estones--play-after-node node colour idx))
     (estones--reset-dead-stones)
     (estones-render-current)))
 
-(defun estones-make-move-at-point ()
+(defun estones--make-move-at-point ()
   (interactive)
   (let ((idx (get-text-property (point) 'grid-idx)))
     (unless idx (user-error "Point must be over an intersection on the board"))
-    (funcall estones-make-move-lambda idx)))
+    (funcall estones--make-move-lambda idx)))
 
-(defun estones-make-move-at-mouse (event)
+(defun estones--make-move-at-mouse (event)
   (interactive "e")
   (let* ((pos (posn-point (event-start event)))
          (stone-idx (get-text-property pos 'grid-idx)))
     (unless stone-idx (user-error "Cannot play a stone here; not on board."))
-    (funcall estones-make-move-lambda stone-idx)))
+    (funcall estones--make-move-lambda stone-idx)))
 
-(defun estones-pass-move ()
+(defun estones--pass-move ()
   (interactive)
-  (funcall estones-make-move-lambda nil))
+  (funcall estones--make-move-lambda nil))
 
-(defmacro estones-for-each-buffer (body)
+(defmacro estones--for-each-buffer (body)
   "Do BODY with each buffer that's in `estones-mode'."
   `(dolist (buf (buffer-list))
      (with-current-buffer buf
@@ -252,20 +253,20 @@ It should then do something which amounts to playing that move after `estones--a
 
 ;;; Navigating through game
 
-(defun estones-seek-to (node)
+(defun estones--seek-to (node)
   (setq estones--active-node node)
   (estones--reset-dead-stones)
   (estones-render-current))
 
 (defun estones-seek-back ()
   (interactive)
-  (estones-seek-to
+  (estones--seek-to
    (or (estones-node-parent estones--active-node)
        estones--active-node)))
 
 (defun estones-seek-forward ()
   (interactive)
-  (estones-seek-to
+  (estones--seek-to
    (or (estones-node-main-move estones--active-node)
        estones--active-node)))
 
@@ -285,19 +286,19 @@ It should then do something which amounts to playing that move after `estones--a
 
 (defun estones-seek-sibling (offset)
   (interactive "p")
-  (estones-seek-to
+  (estones--seek-to
    (estones--sibling (estones--require-active-node)
                      offset)))
 
 (defun estones-seek-sibling-back (offset)
   (interactive "p")
-  (estones-seek-to
+  (estones--seek-to
    (estones--sibling (estones--require-active-node)
                      (- offset))))
 
 ;;; Scoring
 
-(defun estones-scoring-p ()
+(defun estones--scoring-p ()
   "Is the active game in scoring phase?"
   (estones-node-both-passed (estones--require-active-node)))
 
@@ -308,7 +309,7 @@ It should then do something which amounts to playing that move after `estones--a
 
 (defun estones--set-group-dead (idx dead?)
   "Set the group around IDX's dead status. If DEAD? is nil, then make it not dead, otherwise make them dead."
-  (let ((group (car (estones-expand (estones-node-board-snapshot (estones--require-active-node))
+  (let ((group (car (estones--expand (estones-node-board-snapshot (estones--require-active-node))
                                 idx))))
     (setq estones--dead-stones
           ;; Either add (if dead) or remove the group in `estones--dead-stones'
@@ -322,7 +323,7 @@ It should then do something which amounts to playing that move after `estones--a
 
 (defun estones-toggle-group-dead-at-point ()
   (interactive)
-  (unless (estones-scoring-p)
+  (unless (estones--scoring-p)
     (user-error "No purpose in considering dead groups until game is over."))
   (let ((idx (get-text-property (point) 'grid-idx)))
     (unless idx (user-error "Point must be over an intersection on the board"))
@@ -352,7 +353,7 @@ It should then do something which amounts to playing that move after `estones--a
 
 (defun estones-lobby--local-links ()
   (estones-lobby--list-link "New local game"
-                            (lambda () (call-interactively #'estones-new-local-game)))
+                            (lambda () (call-interactively #'estones--new-local-game)))
   (estones-lobby--list-link "Load SGF file"
                             (lambda () (message "Not implemented"))))
 
@@ -380,24 +381,25 @@ It should then do something which amounts to playing that move after `estones--a
 
 ;;; Duplicate/Mirror Buffers
 
-(defun estones-all-buffer-games ()
+(defun estones--all-buffer-games ()
   "Find all games that are open in estones buffers"
   (let ((games))
-    (estones-for-each-buffer (push (estones--require-game) games))
+    (estones--for-each-buffer (push (estones--require-game) games))
     games))
 
 (defun estones-select-game (&optional prompt)
+  "Interactively select a game from all estones buffers."
   (interactive)
-  (let* ((alist (mapcar (lambda (g) (cons (estones-game-title g) g)) (estones-all-buffer-games)))
+  (let* ((alist (mapcar (lambda (g) (cons (estones-game-title g) g)) (estones--all-buffer-games)))
          (choice (completing-read (or prompt "Game: ") alist nil t)))
     (cdr (assoc choice alist))))
 
 (defun estones-make-copy (&optional game)
   (interactive (list (estones-select-game "Game to copy: ")))
   (unless game (user-error "No game to copy."))
-  (estones-game-buffer (estones-game-copy game)))
+  (estones-game-buffer (estones-game--deep-copy game)))
 
 (defun estones-buffer-copy ()
   "Make a new estones buffer as a copy of the game in the current buffer. The new buffer is treated as a local game, even if copying a remote game."
   (interactive)
-  (estones-game-buffer (estones-game-copy (estones--require-game))))
+  (estones-game-buffer (estones-game--deep-copy (estones--require-game))))

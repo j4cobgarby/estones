@@ -78,7 +78,7 @@
       nil
     (let ((x (- (aref coord-string 0) ?a))
           (y (- (aref coord-string 1) ?a)))
-      (estones-idx board-size x y))))
+      (estones--idx board-size x y))))
 
 (defun sgf--node-prop1 (node ident)
   "First property in an ident's property list within a node."
@@ -98,10 +98,10 @@
                    (white-move (sgf--node-prop1 (cdr sgf) "W")))
                (princ (format "Black move: %S, white move: %S\n" black-move white-move))
                (if black-move
-                   (estones-play-after-node game-tree 'black
+                   (estones--play-after-node game-tree 'black
                                           (sgf--idx board-size black-move))
                  (if white-move
-                     (estones-play-after-node game-tree 'white
+                     (estones--play-after-node game-tree 'white
                                           (sgf--idx board-size white-move))
                    game-tree)))))))
 
@@ -110,7 +110,7 @@
   (let* ((root-node (car (cdr sgf)))
          (rest (cdr sgf))
          (game (estones-game--make
-                :root (estones-new-gametree
+                :root (estones--new-gametree
                        (or (string-to-number (sgf--node-prop1 root-node "SZ"))
                            (user-error "No size (SZ) given."))
                        (or (string-to-number (sgf--node-prop1 root-node "KM")) 0))
