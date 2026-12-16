@@ -56,24 +56,36 @@
   (unless (eq ?\; (char-after)) (user-error "Expected ; to start a node"))
   (forward-char)
   (let ((props))
-    (while (<= ?A (char-after) ?Z)
+    (while (let ((case-fold-search nil)) (looking-at-p "[A-Z]"))
       (push (estones-sgf--parse-property) props)
       (estones-sgf--skip-ws))
-    (cons :node (nreverse props))
-    ))
+    (cons :node (nreverse props))))
 
 (defun estones-sgf--parse-game-tree ()
-  "Parse a GameTree, as nested lists."
+  "Parse a GameTree at point, returning it as nested lists.
+The result is (:tree ITEM ...), where each ITEM is either a node, as
+from `estones-sgf--parse-node', or a nested (:tree ...)."
+  (estones-sgf--skip-ws)
   (unless (eq ?\( (char-after)) (user-error "Game tree should start with ("))
   (forward-char)
-  (let ((tree))
-    (while (not (eq ?\) (char-after)))
-      (push (pcase (char-after)
-              (?\( (estones-sgf--parse-game-tree))
-              (?\; (estones-sgf--parse-node)))
-            tree))
-    (forward-char)
-    (cons :tree (nreverse tree))))
+  ;; Each element in STACK is the parsed-so-far items in a GameTree that is yet
+  ;; to be appended to RESULT (still being worked on).
+  (let ((stack (list nil))
+        (result nil))
+    (while stack
+      (estones-sgf--skip-ws)
+      (pcase (char-after)
+        ('nil (user-error "Unterminated game tree"))
+        (?\( (forward-char)
+             (push nil stack))
+        (?\; (push (estones-sgf--parse-node) (car stack)))
+        (?\) (forward-char)
+             (let ((tree (cons :tree (nreverse (pop stack)))))
+               (if stack
+                   (push tree (car stack))
+                 (setq result tree))))
+        (c (user-error "Unexpected character `%c' in game tree" c))))
+    result))
 
 (defun estones-sgf--colour (colour-string)
   (pcase colour-string
@@ -94,35 +106,55 @@ If COORD-STRING is empty, interpret it as a pass, and return nil."
   "Return the first value of property IDENT in NODE."
   (car (cdr (assoc ident node))))
 
-(defun estones-sgf--play-from (sgf game-tree)
-  "Play moves from SGF starting at the node GAME-TREE.
-This is a recursive function."
-  (let ((board-size (estones-board-size (estones-node-board-snapshot game-tree))))
-    (pcase (car sgf)
-      (:tree
-       (let ((prev-tree game-tree))
-         (dolist (variation (cdr sgf))
-           (setq game-tree (estones-sgf--play-from variation game-tree)))
-         prev-tree))
-      (:node (let ((black-move (estones-sgf--node-prop1 (cdr sgf) "B"))
-                   (white-move (estones-sgf--node-prop1 (cdr sgf) "W")))
-               (if black-move
-                   (estones--play-after-node game-tree 'black
-                                          (estones-sgf--idx board-size black-move))
-                 (if white-move
-                     (estones--play-after-node game-tree 'white
-                                          (estones-sgf--idx board-size white-move))
-                   game-tree)))))))
+(defun estones-sgf--play-node (props parent board-size)
+  "Play the move in an SGF node with properties PROPS after the game node PARENT.
+Return the new game node, or PARENT if the SGF node has no move."
+  (let* ((black-move (estones-sgf--node-prop1 props "B"))
+         (white-move (estones-sgf--node-prop1 props "W"))
+         (main (estones-node-main-move parent))
+         (node (cond
+                (black-move (estones--play-after-node
+                             parent 'black (estones-sgf--idx board-size black-move)))
+                (white-move (estones--play-after-node
+                             parent 'white (estones-sgf--idx board-size white-move)))
+                (t parent))))
+    ;; Restore mainline move to whatever it was before (if so)
+    (when main
+      (setf (estones-node-main-move parent) main))
+    node))
+
+(defun estones-sgf--play-from (sgf start)
+  "Play the moves in SGF into a game tree, starting after the game node START.
+SGF is a (:tree ITEM ...), as returned by `estones-sgf--parse-game-tree'.
+Each nested (:tree ...) is a variation, branching from the game node
+reached just before it.  Return START."
+  (let ((board-size (estones-board-size (estones-node-board-snapshot start)))
+        ;; Each thing in `stack' is (TO-PLAY . NODE), where ITEMS are either game
+        ;; trees or moves still to play, as in the SGF file, and NODE is the game
+        ;; node reached so far.
+        (stack (list (cons (cdr sgf) start))))
+    (while stack
+      (let ((frame (car stack)))
+        (if (null (car frame))
+            (pop stack)
+          (let ((item (pop (car frame))))
+            (pcase (car item)
+              (:tree (push (cons (cdr item) (cdr frame)) stack))
+              (:node (setcdr frame (estones-sgf--play-node
+                                    (cdr item) (cdr frame) board-size))))))))
+    start))
 
 (defun estones-sgf--build-game (sgf)
   "Build an estones game from SGF.
 SGF is the return value from `estones-sgf--parse-game-tree'."
   (let* ((root-node (car (cdr sgf)))
+         ;; SGF says a missing size means 19; a missing komi we take as 0.
+         (size (estones-sgf--node-prop1 root-node "SZ"))
+         (komi (estones-sgf--node-prop1 root-node "KM"))
          (game (estones-game--make
                 :root (estones--new-gametree
-                       (or (string-to-number (estones-sgf--node-prop1 root-node "SZ"))
-                           (user-error "No size (SZ) given"))
-                       (or (string-to-number (estones-sgf--node-prop1 root-node "KM")) 0))
+                       (if size (string-to-number size) (user-error "No board size (SZ) specified in SGF file"))
+                       (if komi (string-to-number komi) 0))
                 :black-name (estones-sgf--node-prop1 root-node "PB")
                 :white-name (estones-sgf--node-prop1 root-node "PW")
                 :title (estones-sgf--node-prop1 root-node "GN")
