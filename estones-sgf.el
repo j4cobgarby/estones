@@ -162,6 +162,14 @@ SGF is the return value from `estones-sgf--parse-game-tree'."
     (estones-sgf--play-from sgf (estones-game-root game))
     game))
 
+(defun estones-sgf--build-game-from-buffer ()
+  (beginning-of-buffer)
+  (estones-sgf--build-game (estones-sgf--parse-game-tree)))
+
+(defun estones-sgf--build-game-from-filepath (path)
+  (with-temp-buffer (insert-file-contents-literally path)
+                    (estones-sgf--build-game-from-buffer)))
+
 (provide 'estones-sgf)
 
 ;;; estones-sgf.el ends here

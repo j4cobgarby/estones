@@ -379,6 +379,15 @@ BLACK-NAME, WHITE-NAME and TITLE name the players and the game."
                         :black-is-local t
                         :white-is-local t)))
 
+(defun estones-new-game-from-sgf-buffer (buffer-name)
+  (interactive "bChoose buffer containing SGF: ")
+  (with-current-buffer buffer-name
+    (estones-game-buffer (estones-sgf--build-game-from-buffer))))
+
+(defun estones-new-game-from-sgf-path (sgf-path)
+  (interactive "fYour SGF file: ")
+  (estones-game-buffer (estones-sgf--build-game-from-filepath sgf-path)))
+
 (defun estones-lobby--list-link (lbl fn &optional description)
   (insert " > ")
   (insert-text-button lbl
@@ -394,8 +403,10 @@ BLACK-NAME, WHITE-NAME and TITLE name the players and the game."
 (defun estones-lobby--local-links ()
   (estones-lobby--list-link "New local game"
                             (lambda () (call-interactively #'estones-new-local-game)))
-  (estones-lobby--list-link "Load SGF file"
-                            (lambda () (message "Not implemented"))))
+  (estones-lobby--list-link "Load SGF buffer"
+                            (lambda () (call-interactively #'estones-new-game-from-sgf-buffer)))
+  (estones-lobby--list-link "Load SGF from file path"
+                            (lambda () (call-interactively #'estones-new-game-from-sgf-path))))
 
 (defvar estones-lobby-functions
   (list (cons "Local Games" #'estones-lobby--local-links))
