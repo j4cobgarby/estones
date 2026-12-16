@@ -100,14 +100,12 @@ This is a recursive function."
   (let ((board-size (estones-board-size (estones-node-board-snapshot game-tree))))
     (pcase (car sgf)
       (:tree
-       (princ (format "Doing tree: %S\n" (cdr sgf)))
        (let ((prev-tree game-tree))
          (dolist (variation (cdr sgf))
            (setq game-tree (estones-sgf--play-from variation game-tree)))
          prev-tree))
       (:node (let ((black-move (estones-sgf--node-prop1 (cdr sgf) "B"))
                    (white-move (estones-sgf--node-prop1 (cdr sgf) "W")))
-               (princ (format "Black move: %S, white move: %S\n" black-move white-move))
                (if black-move
                    (estones--play-after-node game-tree 'black
                                           (estones-sgf--idx board-size black-move))
