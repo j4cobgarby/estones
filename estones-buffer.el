@@ -1,39 +1,59 @@
-;;; estones-buffer.el --- Playing go games visually in a buffer -*- lexical-binding: t; -*-
+;;; estones-buffer.el --- Interactive buffers for estones games -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 Jacob Garby
+
+;; This file is not part of GNU Emacs.
+
+;;; Commentary:
+
+;; `estones-mode', for viewing and playing a go game in a buffer, and the
+;; estones lobby, from which games are started.
+
+;;; Code:
 
 (require 'cl-lib)
-(require 'estones-functionality)
+(require 'seq)
+(require 'svg)
+(require 'estones-game-logic)
 
 (defgroup estones nil
-  "Play Go"
+  "Play the game of go."
   :group 'games
   :prefix "estones-")
 
 (defvar-local estones--game nil
-  "The `estones-game' that this buffer represents")
+  "The `estones-game' that this buffer represents.")
 
 (defvar-local estones--active-node nil
-  "The currently active `estones-node' (within `estones--game's tree.)")
+  "The currently active `estones-node' (within `estones--game's tree).")
 
 (defvar-local estones--dead-stones nil
   "A list of stone indices that are currently supposed to be dead.")
 
-(defvar-local estones--svg-tile-size 20
-  "Per-tile size for rendering Estones SVG.")
+(defmacro estones--for-each-buffer (body)
+  "Do BODY with each buffer that's in `estones-mode'."
+  `(dolist (buf (buffer-list))
+     (with-current-buffer buf
+       (when (eq major-mode 'estones-mode)
+         ,body))))
 
-(put 'estones--svg-tile-size 'custom-set
-     (lambda (sym val)
-       (set-default sym val)
-       (estones-render-current)))
+(defcustom estones-svg-tile-size 20
+  "Size of one board intersection when drawing the board as SVG."
+  :type 'natnum
+  :initialize #'custom-initialize-default
+  :set (lambda (sym val)
+         (set-default sym val)
+         (estones--for-each-buffer (estones-render-current))))
 
 (defun estones--reset-dead-stones (&optional idxs)
   (setq estones--dead-stones idxs))
 
 (defun estones--require-active-node ()
-  "Either return current buffer's active node, or error"
+  "Return the current buffer's active node, or signal an error."
   (or estones--active-node (user-error "No active Go node")))
 
 (defun estones--require-game ()
-  "Either return current buffer's Go game, or error"
+  "Return the current buffer's go game, or signal an error."
   (or estones--game (user-error "No active Go game")))
 
 (defface estones-board-face
@@ -42,19 +62,19 @@
 
 (defface estones-black-stone-face
   '((t :inherit estones-board-face :foreground "black"))
-  "Face for black stones")
+  "Face for black stones.")
 
 (defface estones-white-stone-face
   '((t :inherit estones-board-face :foreground "white"))
-  "Face for white stones")
+  "Face for white stones.")
 
 ;;;; Rendering Logic
 
 (defun estones--star-offset (size) (if (>= size 13) 3 2))
 (defun estones--star-center? (size)
-  (and (oddp size) (>= size 13)))
+  (and (cl-oddp size) (>= size 13)))
 (defun estones--star-middle? (size)
-  (and (oddp size) (>= size 15)))
+  (and (cl-oddp size) (>= size 15)))
 
 (defun estones--is-star-point? (board x y)
   (let* ((size (estones-board-size board))
@@ -75,7 +95,7 @@
                       'action (lambda (_btn) (estones--seek-to node))
                       'follow-link t))
 
-(defun svg-cross (svg midx midy radius &rest args)
+(defun estones--svg-cross (svg midx midy radius &rest args)
   (apply #'svg-line svg (- midx radius) (- midy radius) (+ midx radius) (+ midy radius) args)
   (apply #'svg-line svg (+ midx radius) (- midy radius) (- midx radius) (+ midy radius) args))
 
@@ -85,11 +105,11 @@
          (size (estones-board-size board))
          (left-edge (= x 0)) (right-edge (= x (1- size)))
          (top-edge (= y 0)) (bottom-edge (= y (1- size)))
-         (tile-size estones--svg-tile-size)
+         (tile-size estones-svg-tile-size)
          (tile-mid (/ tile-size 2.0))
          (last-move (estones-node-move node))
          (stone (estones--stone-at board x y))
-         (bg "#eS2b451")
+         (bg "#e2b451")
          (line "#493b05")
          (svg (svg-create tile-size tile-size :stroke line :stroke-width 1))
          (idx (estones--idx board x y))
@@ -118,7 +138,7 @@
                             "black")
                   :stroke-width 2 :fill "#00000000"))
     (when dead?
-      (svg-cross svg tile-mid tile-mid (* tile-mid 0.5) :stroke "#ff5050" :stroke-width 2))
+      (estones--svg-cross svg tile-mid tile-mid (* tile-mid 0.5) :stroke "#ff5050" :stroke-width 2))
     (propertize " " 'display (svg-image svg :ascent 'center)
                 'grid-idx idx)))
 
@@ -131,10 +151,10 @@
       (newline))))
 
 (defun estones--render (game active-node)
-  "Mainly called by `estones-render-current' to draw a Go board state."
+  "Draw ACTIVE-NODE of GAME into the current buffer.
+Mainly called by `estones-render-current'."
   (let* ((board (estones-node-board-snapshot active-node))
          (last-move (estones-node-move active-node))
-         (size (estones-board-size board))
          (inhibit-read-only t)
          (save-point (point)))
     (erase-buffer)
@@ -199,7 +219,8 @@
   (setq-local cursor-type 'hollow))
 
 (defun estones-game-buffer (game &optional jump-to-end)
-  "Create and open a buffer to play GAME, which is a an `estones-game'. If JUMP-TO-END, then the initial view is the end of the mainline."
+  "Create and open a buffer to play GAME, which is an `estones-game'.
+If JUMP-TO-END, then the initial view is the end of the mainline."
   (let ((buf (generate-new-buffer (format "*Go '%s'*" (estones-game-title game)))))
     (with-current-buffer buf
       (estones-mode)
@@ -213,43 +234,44 @@
 
 (defvar-local estones--make-move-lambda
   (lambda (idx) (estones--make-move-directly idx))
-  "This is called when a user interactively tries to play a move in an estones buffer. The purpose is so that external Go game interfaces (like OGS) can be implemented.
-It should be a function which takes one argument: the index to play a stone at.
-It should then do something which amounts to playing that move after `estones--active-node' and updating `estones--game' (and probably `estones--active-node'.")
+  "Function called when the user tries to play a move in an estones buffer.
+This lets external go game interfaces (like OGS) be implemented.
+It should be a function which takes one argument: the index to play a
+stone at.  It should then do something which amounts to playing that
+move after `estones--active-node' and updating `estones--game' (and
+probably `estones--active-node').")
 
 (defun estones--make-move-directly (idx &optional colour)
-  "Directly make a move from the currently active node."
+  "Play a COLOUR stone at IDX directly after the currently active node.
+If COLOUR is nil, it is whoever's turn it is."
   (interactive (list (read-number "Index: ")))
   (when (estones-node-both-passed (estones--require-active-node))
-    (user-error "Cannot play anymore; both players passed."))
+    (user-error "Cannot play anymore; both players passed"))
   (let ((node (estones--require-active-node)))
     (setq estones--active-node (estones--play-after-node node colour idx))
     (estones--reset-dead-stones)
     (estones-render-current)))
 
 (defun estones--make-move-at-point ()
+  "Play a stone at the intersection at point."
   (interactive)
   (let ((idx (get-text-property (point) 'grid-idx)))
     (unless idx (user-error "Point must be over an intersection on the board"))
     (funcall estones--make-move-lambda idx)))
 
 (defun estones--make-move-at-mouse (event)
+  "Play a stone at the intersection clicked on in EVENT."
   (interactive "e")
   (let* ((pos (posn-point (event-start event)))
          (stone-idx (get-text-property pos 'grid-idx)))
-    (unless stone-idx (user-error "Cannot play a stone here; not on board."))
+    (unless stone-idx (user-error "Cannot play a stone here; not on board"))
     (funcall estones--make-move-lambda stone-idx)))
 
 (defun estones--pass-move ()
+  "Pass instead of playing a stone."
   (interactive)
   (funcall estones--make-move-lambda nil))
 
-(defmacro estones--for-each-buffer (body)
-  "Do BODY with each buffer that's in `estones-mode'."
-  `(dolist (buf (buffer-list))
-     (with-current-buffer buf
-       (when (eq major-mode 'estones-mode)
-         ,body))))
 
 ;;; Navigating through game
 
@@ -259,19 +281,21 @@ It should then do something which amounts to playing that move after `estones--a
   (estones-render-current))
 
 (defun estones-seek-back ()
+  "Go back to the previous move."
   (interactive)
   (estones--seek-to
    (or (estones-node-parent estones--active-node)
        estones--active-node)))
 
 (defun estones-seek-forward ()
+  "Go forward to the next move along the main line."
   (interactive)
   (estones--seek-to
    (or (estones-node-main-move estones--active-node)
        estones--active-node)))
 
 (defun estones--siblings (node)
-  "Return all of NODE's siblings, excluding itself"
+  "Return all of NODE's siblings, including itself."
   (let ((parent (estones-node-parent node)))
     (if parent
         (estones-node-children parent)
@@ -285,12 +309,14 @@ It should then do something which amounts to playing that move after `estones--a
     (nth (mod (+ idx offset) num-children) children)))
 
 (defun estones-seek-sibling (offset)
+  "Go to the OFFSET'th next alternative to the current move."
   (interactive "p")
   (estones--seek-to
    (estones--sibling (estones--require-active-node)
                      offset)))
 
 (defun estones-seek-sibling-back (offset)
+  "Go to the OFFSET'th previous alternative to the current move."
   (interactive "p")
   (estones--seek-to
    (estones--sibling (estones--require-active-node)
@@ -308,7 +334,8 @@ It should then do something which amounts to playing that move after `estones--a
                             estones--dead-stones))
 
 (defun estones--set-group-dead (idx dead?)
-  "Set the group around IDX's dead status. If DEAD? is nil, then make it not dead, otherwise make them dead."
+  "Set the dead status of the group around IDX.
+If DEAD? is nil, then make it not dead, otherwise make it dead."
   (let ((group (car (estones--expand (estones-node-board-snapshot (estones--require-active-node))
                                 idx))))
     (setq estones--dead-stones
@@ -322,9 +349,10 @@ It should then do something which amounts to playing that move after `estones--a
   (estones--set-group-dead idx (not (member idx estones--dead-stones))))
 
 (defun estones-toggle-group-dead-at-point ()
+  "Toggle whether the group at point is counted as dead when scoring."
   (interactive)
   (unless (estones--scoring-p)
-    (user-error "No purpose in considering dead groups until game is over."))
+    (user-error "No purpose in considering dead groups until game is over"))
   (let ((idx (get-text-property (point) 'grid-idx)))
     (unless idx (user-error "Point must be over an intersection on the board"))
     (unless (aref (estones-board-grid (estones-node-board-snapshot (estones--require-active-node))) idx)
@@ -338,6 +366,18 @@ It should then do something which amounts to playing that move after `estones--a
   "Mode for entering games of go.")
 
 (define-key estones-lobby-mode-map "g" #'estones-lobby)
+
+(defun estones-new-local-game (size komi &optional black-name white-name title)
+  "Start a new local game with board SIZE and KOMI.
+BLACK-NAME, WHITE-NAME and TITLE name the players and the game."
+  (interactive "nBoard size: \nnKomi: \nsBlack: \nsWhite: \nsTitle: ")
+  (estones-game-buffer (estones-game--make
+                        :root (estones--new-gametree size komi)
+                        :black-name (or black-name "Black")
+                        :white-name (or white-name "White")
+                        :title (or title "Unnamed Local Game")
+                        :black-is-local t
+                        :white-is-local t)))
 
 (defun estones-lobby--list-link (lbl fn &optional description)
   (insert " > ")
@@ -353,13 +393,15 @@ It should then do something which amounts to playing that move after `estones--a
 
 (defun estones-lobby--local-links ()
   (estones-lobby--list-link "New local game"
-                            (lambda () (call-interactively #'estones--new-local-game)))
+                            (lambda () (call-interactively #'estones-new-local-game)))
   (estones-lobby--list-link "Load SGF file"
                             (lambda () (message "Not implemented"))))
 
 (defvar estones-lobby-functions
   (list (cons "Local Games" #'estones-lobby--local-links))
-  "List of (label . function), defining each section in the Estones lobby. The function should print out some links to start/join whatever games (with `estones-lobby--list-link'")
+  "List of (LABEL . FUNCTION), defining each section in the estones lobby.
+The function should insert some links to start/join whatever games
+\(with `estones-lobby--list-link').")
 
 (defun estones-lobby ()
   "Show the Estones lobby."
@@ -382,24 +424,31 @@ It should then do something which amounts to playing that move after `estones--a
 ;;; Duplicate/Mirror Buffers
 
 (defun estones--all-buffer-games ()
-  "Find all games that are open in estones buffers"
+  "Find all games that are open in estones buffers."
   (let ((games))
     (estones--for-each-buffer (push (estones--require-game) games))
     games))
 
 (defun estones-select-game (&optional prompt)
-  "Interactively select a game from all estones buffers."
+  "Interactively select a game from all estones buffers.
+PROMPT is the prompt to use."
   (interactive)
   (let* ((alist (mapcar (lambda (g) (cons (estones-game-title g) g)) (estones--all-buffer-games)))
          (choice (completing-read (or prompt "Game: ") alist nil t)))
     (cdr (assoc choice alist))))
 
 (defun estones-make-copy (&optional game)
+  "Open a new buffer with a copy of GAME, chosen from the open games."
   (interactive (list (estones-select-game "Game to copy: ")))
-  (unless game (user-error "No game to copy."))
+  (unless game (user-error "No game to copy"))
   (estones-game-buffer (estones-game--deep-copy game)))
 
 (defun estones-buffer-copy ()
-  "Make a new estones buffer as a copy of the game in the current buffer. The new buffer is treated as a local game, even if copying a remote game."
+  "Make a new estones buffer as a copy of the game in the current buffer.
+The new buffer is treated as a local game, even if copying a remote game."
   (interactive)
   (estones-game-buffer (estones-game--deep-copy (estones--require-game))))
+
+(provide 'estones-buffer)
+
+;;; estones-buffer.el ends here
